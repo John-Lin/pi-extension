@@ -91,6 +91,13 @@ The registry lives alongside that configuration at `radius-journal/registry.json
 If moving from a project-local installation, move the existing configuration and
 registry together before running either command. Keep them out of version control.
 
+When Radius reports a custom Journal lifetime, the worklog header shows a small
+expiry countdown. It estimates the deadline from the new revision's publish time
+and lifetime, and updates in the browser without a network request. The badge is
+omitted when the Journal follows the organization's default lifetime. Publishing a
+new revision refreshes expiry; changing the lifetime separately in Radius does not
+rewrite an already published badge.
+
 ### Standalone Gemini skills
 
 Each Gemini skill is an independent distribution unit. Copy its entire directory

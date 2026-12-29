@@ -14,9 +14,10 @@ export type Artifact = {
 	visibility: Visibility;
 	created_by?: string;
 	canPublishRevision?: boolean;
+	lifetimeSeconds?: number;
 };
 export type JournalCopy = { journalTitle: string; summary: string };
-export type Entry = Omit<Artifact, "canPublishRevision"> & JournalCopy & { contentType: ContentType; sourceVersion: number };
+export type Entry = Omit<Artifact, "canPublishRevision" | "lifetimeSeconds"> & JournalCopy & { contentType: ContentType; sourceVersion: number };
 type JournalCard = Pick<Entry, "id" | "url" | "created_at" | "journalTitle" | "summary">;
 export type RadiusOutcome = { isError: boolean; result: { structuredContent?: unknown } };
 
@@ -50,7 +51,7 @@ function safeUrl(value: unknown): value is string {
 function parseArtifact(value: unknown): Artifact | undefined {
 	const data = record(value);
 	if (!data) return undefined;
-	const { id, title, url, created_at, visibility, created_by } = data;
+	const { id, title, url, created_at, visibility, created_by, ttl_seconds } = data;
 	if (!isId(id) || (title !== null && typeof title !== "string") || !safeUrl(url) || !isVisibility(visibility) ||
 		typeof created_at !== "string" || !/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(created_at) ||
 		!Number.isFinite(Date.parse(created_at))) return undefined;
@@ -59,6 +60,8 @@ function parseArtifact(value: unknown): Artifact | undefined {
 		id, title, url, created_at, visibility,
 		...(typeof created_by === "string" && created_by.trim() ? { created_by } : {}),
 		...(typeof canPublishRevision === "boolean" ? { canPublishRevision } : {}),
+		...(typeof ttl_seconds === "number" && Number.isSafeInteger(ttl_seconds) && ttl_seconds > 0
+			? { lifetimeSeconds: ttl_seconds } : {}),
 	};
 }
 
@@ -271,6 +274,7 @@ export function prepareJournalRevision(
 	journal: Artifact | undefined,
 	registry: ReadonlyMap<string, Entry>,
 	current: ReadonlyMap<string, Artifact>,
+	now = Date.now(),
 ) {
 	verifyJournal(config, journal);
 	const included: JournalCard[] = [];
@@ -283,10 +287,12 @@ export function prepareJournalRevision(
 			(!journal.created_by || journal.created_by !== live.created_by || journal.created_by !== entry.created_by)) continue;
 		included.push(entry);
 	}
+	// Radius refreshes expiry when this revision is published, so the previous deadline is not the new one.
+	const expiry = journal.lifetimeSeconds === undefined ? undefined : now + journal.lifetimeSeconds * 1_000;
 	return {
 		included: included.length,
 		omitted: registry.size - included.length,
-		args: { slug: journal.id, content_type: "text/html" as const, content: renderJournal(included) },
+		args: { slug: journal.id, content_type: "text/html" as const, content: renderJournal(included, expiry) },
 	};
 }
 
@@ -302,7 +308,11 @@ function ordinalDay(day: number): string {
 	return `${day}${suffix}`;
 }
 
-export function renderJournal(entries: readonly JournalCard[]): string {
+export function renderJournal(entries: readonly JournalCard[], expiry?: number): string {
+	const expiresAt = new Date(expiry ?? NaN);
+	const expiryDate = Number.isFinite(expiresAt.getTime()) ? `Expires around ${dateLabel.format(expiresAt)} (UTC)` : undefined;
+	const expiryBadge = expiryDate
+		? `<time id="expiry" datetime="${expiresAt.toISOString()}" title="${expiryDate}">${expiryDate}</time>` : "";
 	const sorted = entries.filter((entry) => safeUrl(entry.url))
 		.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
 	const days = new Map<string, JournalCard[]>();
@@ -400,6 +410,10 @@ h1, h2, h3 { margin: 0; }
 h1 { font-size: 16px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; }
 #total, .day-meta, footer { font: 12px/18px var(--worklog-mono); color: var(--text-muted); }
 #total { padding-left: 4px; white-space: nowrap; }
+#expiry {
+	padding: 1px 6px; border: 1px solid var(--search-border); border-radius: 4px;
+	color: var(--text-keycap); font: 11px/16px var(--worklog-mono); white-space: nowrap;
+}
 .search { width: 256px; max-width: 100%; }
 .search-box {
 	display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px;
@@ -460,6 +474,8 @@ footer { padding-top: 16px; border-top: 1px solid var(--footer-border); }
 [hidden] { display: none !important; }
 @media (max-width: 640px) {
 	body { padding: 24px 18px 28px; }
+	.brand:has(#expiry) { column-gap: 4px; }
+	#expiry + #total { padding-left: 0; }
 	.search { width: 100%; }
 	h2 { font-size: 22px; line-height: 28px; }
 }
@@ -478,7 +494,7 @@ footer { padding-top: 16px; border-top: 1px solid var(--footer-border); }
 						<circle cx="9.5" cy="9.5" r="1.7" fill="#6E8F80"/>
 					</svg>
 				</span>
-				<h1>${siteTitle}</h1><span id="total" aria-live="polite">· ${count(sorted.length)}</span>
+				<h1>${siteTitle}</h1>${expiryBadge}<span id="total" aria-live="polite">· ${count(sorted.length)}</span>
 			</div>
 			<div class="search" role="search" hidden>
 				<label class="search-box">
@@ -498,6 +514,19 @@ ${sections}
 	<footer>Daily worklog</footer>
 </div>
 <script>
+const expiry = document.getElementById('expiry');
+if (expiry) {
+	const deadline = Date.parse(expiry.dateTime);
+	const dayMs = 86400000;
+	const updateExpiry = () => {
+		const remaining = deadline - Date.now();
+		expiry.textContent = remaining <= 0 ? 'Expired' :
+			(remaining < dayMs ? '<1' : Math.ceil(remaining / dayMs)) + 'd left';
+	};
+	updateExpiry();
+	setInterval(updateExpiry, 60000);
+}
+
 const search = document.getElementById('search');
 const searchRegion = search.closest('.search');
 const keycap = searchRegion.querySelector('kbd');

@@ -192,6 +192,27 @@ test("reads Pi's nested MCP result and rejects errors, unknown visibility, and i
 	assert.equal(radiusArtifact(outcome({ ...artifact, url: null })).id, artifact.id);
 });
 
+test("the revision countdown uses the Journal's refreshed lifetime, not its prior expiry", () => {
+	const now = Date.parse("2026-12-29T13:00:00Z");
+	const expired = "2026-12-29T13:01:00Z";
+	const expected = "2027-03-29T13:00:00.000Z";
+	const render = (ttl_seconds: unknown) => {
+		const outcome = {
+			isError: false,
+			result: { structuredContent: { structuredContent: { ok: true, artifact: {
+				...entry(config.journalId), ttl_seconds, expires_at: expired,
+			} } } },
+		};
+		return prepareJournalRevision(config, radiusArtifact(outcome).artifact, byId(), byId(), now).args.content;
+	};
+	const html = render(7_776_000);
+	assert.ok(html.includes(`<time id="expiry" datetime="${expected}"`), "The heading should include the refreshed deadline.");
+	assert.doesNotMatch(html, /2026-12-29T13:01:00Z/);
+	for (const lifetime of [undefined, null, 0, -1, 0.5, "7776000", Number.MAX_SAFE_INTEGER]) {
+		assert.doesNotMatch(render(lifetime), /<time id="expiry"/);
+	}
+});
+
 test("retains the exact safe URL of a confirmed publication even if registration metadata is incomplete", () => {
 	const url = "https://example.test/posted?ref=exact";
 	const outcome = (artifact: unknown, ok = true) => ({
