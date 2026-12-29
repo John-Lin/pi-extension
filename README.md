@@ -91,12 +91,11 @@ The registry lives alongside that configuration at `radius-journal/registry.json
 If moving from a project-local installation, move the existing configuration and
 registry together before running either command. Keep them out of version control.
 
-When Radius reports a custom Journal lifetime, the worklog header shows a small
-expiry countdown. It estimates the deadline from the new revision's publish time
-and lifetime, and updates in the browser without a network request. The badge is
-omitted when the Journal follows the organization's default lifetime. Publishing a
-new revision refreshes expiry; changing the lifetime separately in Radius does not
-rewrite an already published badge.
+Each card shows a small expiry countdown when Radius reports that source
+artifact's expiry at the time the Journal is rebuilt. The countdown updates in
+the browser without network requests; without JavaScript it shows the UTC expiry
+date. If a source is republished or its retention changes outside the Journal,
+the next Journal update picks up the new deadline.
 
 ### Standalone Gemini skills
 
