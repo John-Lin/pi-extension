@@ -15,6 +15,10 @@ extensions/
     index.ts
     utils.ts
     README.md
+  radius-journal/
+    index.ts
+    journal.ts
+    source.ts
 skills/
   gemini-maps-search/
     SKILL.md
@@ -57,6 +61,35 @@ Pi auto-discovers top-level extension files and directory entrypoints like `exte
 sound only after Pi's `agent_settled` event. Notifications require TUI mode and TTY
 stdout; RPC, JSON, print mode, and redirected stdout remain silent. Sound uses
 `afplay` on macOS or `paplay` with the freedesktop sound theme on Linux.
+
+### Radius Journal
+
+From a trusted project, use `/radius_publish path/to/post.md` to publish a Markdown
+or HTML file and add it to an existing Radius Journal. Use
+`/radius_journal_add <artifact ID or canonical URL>` to add or refresh an existing
+artifact without republishing it. Both commands require the Radius MCP connection.
+The selected model may receive excerpts from the source to generate the Journal
+summary. Ordinary Radius publishes do not update the Journal.
+
+To load only this extension globally, add the absolute path to
+`extensions/radius-journal/index.ts` to the `extensions` array in your Pi agent
+directory's `settings.json` and restart Pi or run `/reload`. If you used a
+project-local copy, disable its entrypoint to avoid duplicate commands.
+
+Create `radius-journal.json` in the Pi agent directory (default
+`~/.pi/agent`), using the ID and actual visibility of your existing Journal:
+
+```json
+{
+  "journalId": "REPLACE_WITH_EXISTING_ARTIFACT_ID",
+  "journalVisibility": "private",
+  "publishVisibility": "private"
+}
+```
+
+The registry lives alongside that configuration at `radius-journal/registry.json`.
+If moving from a project-local installation, move the existing configuration and
+registry together before running either command. Keep them out of version control.
 
 ### Standalone Gemini skills
 
