@@ -237,14 +237,17 @@ async function session(t: TestContext, entries: Entry[] = [], visibility: Visibi
 }
 
 test("publishing uploads the file, lists it, and keeps the rest of the journal", async (t) => {
-	const { publish, service, listed } = await session(t, [entry("existing", { date: "2026-12-01" })]);
+	const { publish, service, journal } = await session(t);
+	const existing = entry("existing", { date: "2026-12-01" });
+	const heading = { title: "johnlin's worklog", authorName: "johnlin", authorUrl: "https://example.test/~john" };
+	journal().html = render([existing], heading);
 	service.add("existing", { expiresAt: "2030-01-01T00:00:00Z" });
 	await publish({ date: "2026-12-24" });
 	assert.equal(service.pages.get("upload-1")!.html, "# Post\n");
-	assert.deepEqual(listed(), [
-		entry("upload-1", { date: "2026-12-24", title: "Post", summary: "A post." }),
-		entry("existing", { date: "2026-12-01", expiresAt: "2030-01-01T00:00:00Z" }),
-	]);
+	assert.deepEqual(parseJournalData(journal().html), {
+		...heading,
+		entries: [entry("upload-1", { date: "2026-12-24", title: "Post", summary: "A post." }), { ...existing, expiresAt: "2030-01-01T00:00:00Z" }],
+	});
 });
 
 test("a page can be published unlisted while the journal is locked, but not listed", async (t) => {
