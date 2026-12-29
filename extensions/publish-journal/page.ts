@@ -105,11 +105,10 @@ h1, h2, h3, p, ul { margin: 0; padding: 0; }
 a { color: inherit; text-decoration: none; }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 .top, .day { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 40px; }
-.top { grid-template-areas: "wall header" "wall total"; min-height: 95px; }
-.header { grid-area: header; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; align-self: start; }
-h1 { font-size: 16px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; }
+.top { grid-template-areas: "wall header" "wall total"; grid-template-rows: auto 1fr; row-gap: 4px; min-height: 95px; }
+.header { grid-area: header; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin-top: -5px; }
 #total, .day-meta, .entry-expiry, kbd, #tip { font: 12px/18px var(--worklog-mono); color: var(--text-muted); }
-#total { grid-area: total; align-self: end; }
+#total { grid-area: total; }
 .wall-area { grid-area: wall; position: relative; }
 #wall { width: 193px; height: 95px; }
 #wall svg { display: block; overflow: visible; }
@@ -138,7 +137,7 @@ input::-webkit-search-cancel-button { display: none; }
 main { display: flex; flex-direction: column; gap: 56px; }
 .day { scroll-margin-top: 32px; }
 .day-heading { display: flex; flex-direction: column; gap: 4px; }
-h2 { font-size: 24px; font-weight: 600; line-height: 30px; letter-spacing: -0.02em; }
+h1, h2 { font-size: 24px; font-weight: 600; line-height: 30px; letter-spacing: -0.02em; }
 .day:first-child h2 { color: var(--accent); }
 .entries { list-style: none; display: flex; flex-direction: column; gap: 24px; padding-top: 3px; }
 .entry-link { display: flex; flex-direction: column; gap: 4px; }
@@ -165,13 +164,14 @@ h3 { font-size: 16px; font-weight: 600; line-height: 24px; letter-spacing: -0.01
 @media (max-width: 760px) {
 	body { padding: 28px 20px 40px; }
 	.column, main { gap: 44px; }
-	.top { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "header header" "wall total"; gap: 28px 24px; min-height: 0; }
-	#total { justify-self: end; max-width: 14ch; text-align: right; text-wrap: balance; }
+	.top { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "header header" "wall total"; gap: 28px 24px; }
+	.header { margin-top: 0; }
+	#total { place-self: end; max-width: 14ch; text-align: right; text-wrap: balance; }
 	kbd { display: none; }
-	input:focus, input:not(:placeholder-shown) { width: 120px; }
+	input:focus, input:not(:placeholder-shown) { width: 76px; }
 	.day { display: flex; flex-direction: column; gap: 18px; }
 	.day-heading { flex-direction: row; align-items: baseline; gap: 10px; }
-	h2 { font-size: 22px; line-height: 28px; }
+	h1, h2 { font-size: 22px; line-height: 28px; }
 	.entries { gap: 22px; padding-top: 0; }
 }
 </style>
