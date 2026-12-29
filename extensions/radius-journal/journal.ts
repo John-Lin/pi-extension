@@ -14,10 +14,11 @@ export type Artifact = {
 	visibility: Visibility;
 	created_by?: string;
 	canPublishRevision?: boolean;
+	expiresAt?: string;
 };
 export type JournalCopy = { journalTitle: string; summary: string };
-export type Entry = Omit<Artifact, "canPublishRevision"> & JournalCopy & { contentType: ContentType; sourceVersion: number };
-type JournalCard = Pick<Entry, "id" | "url" | "created_at" | "journalTitle" | "summary">;
+export type Entry = Omit<Artifact, "canPublishRevision" | "expiresAt"> & JournalCopy & { contentType: ContentType; sourceVersion: number };
+type JournalCard = Pick<Entry, "id" | "url" | "created_at" | "journalTitle" | "summary"> & Pick<Artifact, "expiresAt">;
 export type RadiusOutcome = { isError: boolean; result: { structuredContent?: unknown } };
 
 export const maxJournalTitle = 100;
@@ -47,18 +48,22 @@ function safeUrl(value: unknown): value is string {
 	}
 }
 
+function isTimestamp(value: unknown): value is string {
+	return typeof value === "string" && /T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
+}
+
 function parseArtifact(value: unknown): Artifact | undefined {
 	const data = record(value);
 	if (!data) return undefined;
-	const { id, title, url, created_at, visibility, created_by } = data;
+	const { id, title, url, created_at, visibility, created_by, expires_at } = data;
 	if (!isId(id) || (title !== null && typeof title !== "string") || !safeUrl(url) || !isVisibility(visibility) ||
-		typeof created_at !== "string" || !/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(created_at) ||
-		!Number.isFinite(Date.parse(created_at))) return undefined;
+		!isTimestamp(created_at)) return undefined;
 	const canPublishRevision = record(data.capabilities)?.publish_revision;
 	return {
 		id, title, url, created_at, visibility,
 		...(typeof created_by === "string" && created_by.trim() ? { created_by } : {}),
 		...(typeof canPublishRevision === "boolean" ? { canPublishRevision } : {}),
+		...(isTimestamp(expires_at) ? { expiresAt: expires_at } : {}),
 	};
 }
 
@@ -281,7 +286,8 @@ export function prepareJournalRevision(
 		// If either observation was private, require owner continuity before disclosing cached copy.
 		if ((entry.visibility === "private" || live.visibility === "private") &&
 			(!journal.created_by || journal.created_by !== live.created_by || journal.created_by !== entry.created_by)) continue;
-		included.push(entry);
+		// Use live expiry rather than registration metadata because Radius can refresh it independently.
+		included.push({ ...entry, expiresAt: live.expiresAt });
 	}
 	return {
 		included: included.length,
@@ -300,6 +306,13 @@ const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "sh
 function ordinalDay(day: number): string {
 	const suffix = day >= 11 && day <= 13 ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th");
 	return `${day}${suffix}`;
+}
+
+function entryExpiryBadge(expiresAt: string | undefined) {
+	if (!isTimestamp(expiresAt)) return "";
+	const date = new Date(expiresAt);
+	const label = `Expires ${dateLabel.format(date)} (UTC)`;
+	return `<time class="entry-expiry" datetime="${date.toISOString()}" title="${label}">${label}</time>`;
 }
 
 export function renderJournal(entries: readonly JournalCard[]): string {
@@ -325,7 +338,9 @@ export function renderJournal(entries: readonly JournalCard[]): string {
 						</span>
 						<div class="entry-body">
 							<div class="entry-title-row">
-								<h3>${escapeHtml(entry.journalTitle)}</h3>
+								<div class="entry-heading">
+									<h3>${escapeHtml(entry.journalTitle)}</h3>${entryExpiryBadge(entry.expiresAt)}
+								</div>
 								<span class="arrow-slot" aria-hidden="true">
 									<svg class="arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M4.5 11.5L11.5 4.5M11.5 4.5H6M11.5 4.5V10" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
 								</span>
@@ -437,6 +452,11 @@ h2 { font-size: 24px; font-weight: 600; line-height: 30px; letter-spacing: -0.02
 .guide-line { flex: 1 1 0%; width: 1.5px; min-height: 12px; border-radius: 1px; background: var(--rail-line); }
 .entry-body { flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding-bottom: 2px; }
 .entry-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.entry-heading { display: flex; align-items: baseline; flex-wrap: wrap; min-width: 0; gap: 3px 8px; }
+.entry-expiry {
+	padding: 1px 6px; border: 1px solid var(--search-border); border-radius: 4px;
+	color: var(--text-keycap); font: 11px/16px var(--worklog-mono);
+}
 h3 { font-size: 16px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .arrow-slot, .sub-bullet-slot { display: grid; place-items: center; flex: none; }
 .arrow-slot { width: 18px; height: 24px; }
@@ -498,6 +518,22 @@ ${sections}
 	<footer>Daily worklog</footer>
 </div>
 <script>
+const expiries = [...document.querySelectorAll('.entry-expiry')]
+	.map(expiry => ({ expiry, deadline: Date.parse(expiry.dateTime) }));
+if (expiries.length) {
+	const dayMs = 86400000;
+	const updateExpiries = () => {
+		const now = Date.now();
+		for (const { expiry, deadline } of expiries) {
+			const remaining = deadline - now;
+			expiry.textContent = remaining <= 0 ? 'Expired' :
+				(remaining < dayMs ? '<1' : Math.ceil(remaining / dayMs)) + 'd left';
+		}
+	};
+	updateExpiries();
+	setInterval(updateExpiries, 60000);
+}
+
 const search = document.getElementById('search');
 const searchRegion = search.closest('.search');
 const keycap = searchRegion.querySelector('kbd');

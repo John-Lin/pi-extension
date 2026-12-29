@@ -192,6 +192,34 @@ test("reads Pi's nested MCP result and rejects errors, unknown visibility, and i
 	assert.equal(radiusArtifact(outcome({ ...artifact, url: null })).id, artifact.id);
 });
 
+test("each eligible card uses its own live Radius expiry without exposing unavailable dates", () => {
+	const journal = entry(config.journalId);
+	const first = entry("first");
+	const second = entry("second");
+	const unknown = entry("unknown");
+	const restricted = entry("restricted");
+	const live = (artifact: Entry, expires_at: string) => {
+		const outcome = {
+			isError: false,
+			result: { structuredContent: { structuredContent: { ok: true, artifact: { ...artifact, expires_at } } } },
+		};
+		return radiusArtifact(outcome).artifact!;
+	};
+	const html = prepareJournalRevision(config, live(journal, "2040-01-01T12:00:00Z"), byId(first, second, unknown, restricted), new Map([
+		[first.id, live(first, "2027-01-02T01:00:00+01:00")],
+		[second.id, live(second, "2027-03-29T13:00:00Z")],
+		[unknown.id, live(unknown, "2027-03-29T13:00:00")],
+		[restricted.id, live({ ...restricted, visibility: "private" }, "2040-01-02T12:00:00Z")],
+	])).args.content;
+	const badges = [...html.matchAll(/<h3>([^<]+)<\/h3>\s*<time class="entry-expiry" datetime="([^"]+)"/g)];
+	assert.deepEqual(badges.map(([, title, expiry]) => [title, expiry]), [
+		["first", "2027-01-02T00:00:00.000Z"],
+		["second", "2027-03-29T13:00:00.000Z"],
+	]);
+	assert.match(html, /<h3>unknown<\/h3>/);
+	assert.doesNotMatch(html, /2040-01-0[12]|<h3>restricted<\/h3>|<time id="expiry"/);
+});
+
 test("retains the exact safe URL of a confirmed publication even if registration metadata is incomplete", () => {
 	const url = "https://example.test/posted?ref=exact";
 	const outcome = (artifact: unknown, ok = true) => ({

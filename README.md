@@ -91,6 +91,12 @@ The registry lives alongside that configuration at `radius-journal/registry.json
 If moving from a project-local installation, move the existing configuration and
 registry together before running either command. Keep them out of version control.
 
+Each card shows a small expiry countdown when Radius reports that source
+artifact's expiry at the time the Journal is rebuilt. The countdown updates in
+the browser without network requests; without JavaScript it shows the UTC expiry
+date. If a source is republished or its retention changes outside the Journal,
+the next Journal update picks up the new deadline.
+
 ### Standalone Gemini skills
 
 Each Gemini skill is an independent distribution unit. Copy its entire directory
