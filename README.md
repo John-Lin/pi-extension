@@ -127,8 +127,10 @@ refused, never overwritten. Avoid editing the page elsewhere during an update.
   confirmed missing or no longer eligible are removed and reported. Pages that have
   expired stay and are marked `Expired`. If any other page cannot be read, nothing
   is published or written, and the error names the page.
-- **Expiry:** a badge counts down when the service reports an expiry. Without
-  JavaScript it shows the UTC date.
+- **Expiry:** shown only in a page's last 14 days and after it has expired, when the
+  service reports a deadline. Without JavaScript it shows the UTC date.
+- **Activity wall:** entries per listed date over the last 14 weeks, ending on the
+  reader's current day. An entry that moves to a newer date also moves on the wall.
 
 Radius artifacts always expire, including the journal itself. Each journal update
 restarts the journal's own lifetime.

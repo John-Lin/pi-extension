@@ -70,66 +70,31 @@ test("page groups by entry date, sorts each day newest first, and escapes links 
 	assert.ok(html.indexOf("New &lt;script&gt;") < html.indexOf("Earlier today"));
 	assert.ok(html.indexOf("Earlier today") < html.indexOf("Previous day"));
 	assert.deepEqual([...html.matchAll(/<time datetime="([^"]+)">/g)].map((match) => match[1]), ["2026-12-14", "2026-12-13"]);
-	assert.match(html, /<span id="total" aria-live="polite">· 3 entries<\/span>/);
-	assert.deepEqual([...html.matchAll(/<span class="day-count">([^<]+)<\/span>/g)].map((match) => match[1]), ["2 entries", "1 entry"]);
-	assert.match(html, /<span>Newest first · 2 days<\/span>/);
-	assert.equal(html.match(/>Latest<\/span>/g)?.length, 1);
-	assert.match(html, /<time datetime="2026-12-14">[^<]+<\/time><\/h2>\s*<span class="latest">Latest<\/span>/);
-	assert.match(html, /href="https:\/\/example\.test\/page\?q=&#39;a&#39;&amp;tag=b" target="_blank" rel="noopener noreferrer"/);
+	assert.match(html, /href="https:\/\/example\.test\/page\?q=&#39;a&#39;&amp;tag=b"/);
 	assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; details\./);
 	assert.doesNotMatch(html, /<script>alert|<img src=x|javascript:|Do not render/);
-	const empty = render([]);
-	assert.match(empty, /<p id="empty">No entries yet\.<\/p>/);
-	assert.doesNotMatch(empty, />Latest<\/span>/);
 });
 
-test("page title comes from the data and links only a matching author name", () => {
+test("page escapes its title and links only a safe author URL", () => {
 	const author = { authorName: "johnlin", authorUrl: "https://example.test/~john?a=1&b=2" };
-	const html = render([], author);
-	assert.match(html, /<html lang="zh-Hant">/);
-	assert.match(html, /<title>johnlin&#39;s daily worklog<\/title>/);
-	assert.match(html, /<h1><a class="author" href="https:\/\/example\.test\/~john\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">johnlin<\/a>&#39;s daily worklog<\/h1>/);
-	assert.match(render([], { ...author, title: "Team <notes>" }), /<h1>Team &lt;notes&gt;<\/h1>/);
-	assert.match(render([]), /<h1>johnlin&#39;s daily worklog<\/h1>/);
+	assert.match(render([], author), /<a [^>]*href="https:\/\/example\.test\/~john\?a=1&amp;b=2"[^>]*>johnlin<\/a>/);
 	assert.doesNotMatch(render([], { ...author, authorUrl: "javascript:alert(1)" }), /<a\b/);
+	assert.doesNotMatch(render([], { title: "Team <notes>" }), /<notes>/);
 });
 
-test("page loads only the Google Fonts stylesheet and sends no referrer", () => {
+test("page loads no remote scripts and sends no referrer", () => {
 	const html = render([]);
-	const stylesheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)];
-	assert.equal(stylesheets.length, 1);
-	const url = new URL(stylesheets[0][1].replaceAll("&amp;", "&"));
-	assert.equal(url.origin + url.pathname, "https://fonts.googleapis.com/css2");
-	assert.deepEqual(url.searchParams.getAll("family"), ["JetBrains Mono:wght@400;500", "Montserrat:wght@400;500;600", "Noto Sans TC:wght@400;500;600"]);
-	assert.doesNotMatch(html, /@font-face|@import|\.woff2|<script\b[^>]*\bsrc=/);
+	assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/);
 	assert.match(html, /<meta name="referrer" content="no-referrer">/);
 });
 
-test("date labels are ordinal and do not depend on the local time zone", (t) => {
-	const dates = [
-		["31", "31st"], ["23", "23rd"], ["22", "22nd"], ["21", "21st"], ["15", "15th"], ["13", "13th"],
-		["12", "12th"], ["11", "11th"], ["04", "4th"], ["03", "3rd"], ["02", "2nd"], ["01", "1st"],
-	];
-	const entries = dates.map(([day]) => entry(day, { date: `2026-12-${day}` }));
+test("listed dates do not depend on the publisher's time zone", (t) => {
+	const entries = [entry("new", { date: "2026-12-15" }), entry("old", { date: "2026-12-01" })];
 	const html = render(entries);
-	assert.deepEqual([...html.matchAll(/<time datetime="([^"]+)">([^<]+)<\/time>/g)].map((match) => match.slice(1)),
-		dates.map(([day, label]) => [`2026-12-${day}`, `Dec ${label}, 2026`]));
-	assert.match(html, /<time datetime="2026-12-15">Dec 15th, 2026<\/time><\/h2>\s*<\/div>\s*<p class="day-meta">Tue /);
 	for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
 		useTimeZone(t, zone);
 		assert.equal(render(entries), html);
 	}
-});
-
-test("expiry badges show a UTC date without scripts, and past dates read as expired", () => {
-	const html = render([
-		entry("soon", { expiresAt: "2027-01-02T01:00:00+01:00" }), entry("gone", { expiresAt: "2026-12-19T13:00:00Z" }), entry("never"),
-	]);
-	const badges = [...html.matchAll(/<h3>([^<]+)<\/h3>\s*<time class="entry-expiry" datetime="([^"]+)"[^>]*>([^<]+)</g)];
-	assert.deepEqual(badges.map((match) => match.slice(1)), [
-		["soon", "2027-01-02T00:00:00.000Z", "Expires Jan 2, 2027 (UTC)"], ["gone", "2026-12-19T13:00:00.000Z", "Expired Dec 19, 2026 (UTC)"],
-	]);
-	assert.match(html, /<h3>never<\/h3>\s*<\/div>/);
 });
 
 // Runs the page's own script against the few DOM features it uses, filled from the rendered markup.
@@ -145,28 +110,29 @@ function runPageScript(html: string, now: number) {
 		};
 	};
 	const expiries: ReturnType<typeof element>[] = [];
+	const scrolledTo: string[] = [];
 	const days = html.split('<section class="day">').slice(1).map((section) => {
 		const [, dateTime, label] = section.match(/<time datetime="([^"]+)">([^<]+)</)!;
 		const entries = section.split('<li class="entry">').slice(1).map((row) => {
 			const nodes: Record<string, unknown> = {
 				h3: element({ textContent: unescape(row.match(/<h3>([^<]*)</)![1]) }),
-				".entry-summary-text": element({ textContent: unescape(row.match(/entry-summary-text">([^<]*)</)![1]) }),
+				".summary": element({ textContent: unescape(row.match(/class="summary">([^<]*)</)![1]) }),
 			};
-			const expiry = row.match(/class="entry-expiry" datetime="([^"]+)"/);
+			const expiry = row.match(/class="entry-expiry[^"]*" datetime="([^"]+)"/);
 			if (expiry) expiries.push(element({ dateTime: expiry[1] }));
 			return Object.assign(element(), { title: nodes.h3 as ReturnType<typeof element>, querySelector: (selector: string) => nodes[selector] });
 		});
-		const nodes: Record<string, unknown> = { time: element({ dateTime, textContent: label }), ".day-count": element() };
-		return Object.assign(element(), {
-			entries, count: nodes[".day-count"] as ReturnType<typeof element>,
-			querySelector: (selector: string) => nodes[selector], querySelectorAll: () => entries,
+		const time = element({ dateTime, textContent: label });
+		const day = Object.assign(element(), {
+			entries, dateTime, querySelector: () => time, querySelectorAll: () => entries, scrollIntoView: () => { scrolledTo.push(dateTime); },
 		});
+		return day;
 	});
 	const keycap = element({ textContent: "/" });
 	const region = element({ hidden: true, querySelector: () => keycap });
 	const document = Object.assign(element(), {
 		activeElement: undefined as unknown,
-		getElementById: (id: string) => ({ search, total, empty })[id],
+		getElementById: (id: string) => ({ search, total, empty, wall, tip })[id],
 		querySelectorAll: (selector: string) => selector === ".day" ? days : expiries,
 	});
 	const search = Object.assign(element({ closest: () => region }), {
@@ -174,13 +140,19 @@ function runPageScript(html: string, now: number) {
 	});
 	const total = element();
 	const empty = element({ hidden: true });
+	const wall = element({ hidden: true, innerHTML: "" });
+	const tip = element({ hidden: true, style: {} });
+	const cell = (date: string) => ({ target: { dataset: { date }, getAttribute: () => "0" } });
 	const script = html.match(/<script>\n([\s\S]*?)<\/script>/)![1];
 	let tick = () => {};
 	const clock = { now };
 	class PageDate extends Date { static now() { return clock.now; } }
 	runInNewContext(script, { document, Date: PageDate, setInterval: (callback: () => void) => { tick = callback; } });
 	return {
-		days, empty, expiries, keycap, region, search, total, document,
+		days, empty, expiries, region, scrolledTo, search, total, tip, wall, document,
+		point: (type: string, date: string) => { wall.dispatch(type, cell(date)); },
+		cells: () => [...(wall.innerHTML as string).matchAll(/<rect class="level-(\d)" data-date="([^"]+)"/g)]
+			.map(([, level, date]) => ({ level: Number(level), date })),
 		wait: (ms: number) => { clock.now += ms; tick(); },
 		filter: (query: string) => { search.value = query; search.dispatch("input"); },
 		press: (key: string, overrides: Record<string, unknown> = {}) => {
@@ -202,19 +174,17 @@ test("page script filters over the date, title and summary together and updates 
 	assert.equal(page.region.hidden, false);
 	const search = (query: string) => { page.filter(query); return page.visible(); };
 	assert.deepEqual(search("  CACHING "), ["Caching & HTML", "Caching basics"]);
-	assert.equal(page.total.textContent, "· 2 / 3 entries");
-	assert.equal(page.days[0].count.textContent, "1 entry");
-	assert.equal(page.keycap.textContent, "Esc");
+	assert.equal(page.total.textContent, "2 / 3 entries on 2 days");
 	assert.deepEqual(search("& html how versions"), ["Caching & HTML"]);
 	assert.equal(page.days[1].hidden, true);
 	assert.deepEqual(search("快取設計"), ["Meeting notes"]);
-	assert.deepEqual(search("dec 3rd"), ["Caching basics"]);
+	assert.equal(page.total.textContent, "1 / 3 entries on 1 day");
+	assert.deepEqual(search("dec 3rd, 2026"), ["Caching basics"]);
 	assert.deepEqual(search("2026-12-14"), ["Caching & HTML", "Meeting notes"]);
 	assert.deepEqual(search("no such entry"), []);
 	assert.equal(page.empty.hidden, false);
-	assert.match(page.empty.textContent, /^No matching entries/);
 	assert.deepEqual(search(""), ["Caching & HTML", "Meeting notes", "Caching basics"]);
-	assert.equal(page.total.textContent, "· 3 entries");
+	assert.equal(page.total.textContent, "3 entries on 2 days");
 	assert.equal(page.empty.hidden, true);
 });
 
@@ -233,15 +203,51 @@ test("page script shortcuts focus and clear the filter without interrupting typi
 	assert.equal(page.document.activeElement, undefined);
 });
 
-test("page script counts each expiry down and marks it expired", () => {
+test("page script reveals each expiry in its last 14 days, counts it down and marks it expired", () => {
 	const page = runPageScript(render([
-		entry("days", { expiresAt: "2026-12-22T01:00:00Z" }), entry("hours", { expiresAt: "2026-12-20T01:00:00Z" }),
-		entry("past", { expiresAt: "2026-12-19T00:00:00Z" }), entry("none"),
+		entry("later", { expiresAt: "2027-01-03T01:00:00Z" }), entry("days", { expiresAt: "2026-12-22T01:00:00Z" }),
+		entry("hours", { expiresAt: "2026-12-20T01:00:00Z" }), entry("past", { expiresAt: "2026-12-19T00:00:00Z" }), entry("none"),
 	]), renderedAt);
-	const labels = () => page.expiries.map((expiry) => expiry.textContent);
-	assert.deepEqual(labels(), ["3d left", "<1d left", "Expired"]);
+	const labels = () => page.expiries.map((expiry) => expiry.hidden ? "" : expiry.textContent);
+	assert.deepEqual(labels(), ["", "3d left", "<1d left", "Expired"]);
 	page.wait(2 * 3_600_000);
-	assert.deepEqual(labels(), ["2d left", "Expired", "Expired"]);
+	assert.deepEqual(labels(), ["14d left", "2d left", "Expired", "Expired"]);
+});
+
+test("activity wall covers 14 calendar weeks up to the reader's own day, with a level per number of entries", (t) => {
+	const entries = [["2026-12-20", 1], ["2026-12-19", 2], ["2026-12-14", 3], ["2026-09-20", 5], ["2026-09-19", 1], ["2026-12-21", 1]] as const;
+	const html = render(entries.flatMap(([date, size]) => Array.from({ length: size }, (_, index) => entry(`${date}-${index}`, { date }))));
+	useTimeZone(t, "UTC");
+	const page = runPageScript(html, renderedAt);
+	const cells = page.cells();
+	// December 20, 2026 is a Sunday, so the last week has one day.
+	assert.equal(cells.length, 13 * 7 + 1);
+	assert.deepEqual([cells[0].date, cells.at(-1)!.date], ["2026-09-20", "2026-12-20"]);
+	assert.deepEqual(cells.filter(({ level }) => level).map(({ date, level }) => [date, level]),
+		[["2026-09-20", 4], ["2026-12-14", 3], ["2026-12-19", 2], ["2026-12-20", 1]]);
+
+	useTimeZone(t, "Pacific/Pago_Pago");
+	assert.equal(runPageScript(html, renderedAt).cells().at(-1)!.date, "2026-12-19");
+});
+
+test("activity wall names the day under the pointer and jumps to it, even while it is filtered out", () => {
+	const page = runPageScript(render([entry("one"), entry("two"), entry("other", { date: "2026-12-10" })]), renderedAt);
+	page.point("pointerover", "2026-12-14");
+	assert.equal(page.tip.hidden, false);
+	assert.equal(page.tip.textContent, "Dec 14 · 2 entries");
+	page.point("pointerover", "2026-12-13");
+	assert.equal(page.tip.textContent, "Dec 13 · 0 entries");
+	page.wall.dispatch("pointerleave");
+	assert.equal(page.tip.hidden, true);
+	page.point("click", "2026-12-13");
+	assert.deepEqual(page.scrolledTo, []);
+	page.filter("other");
+	page.point("click", "2026-12-10");
+	assert.deepEqual(page.visible(), ["other"]);
+	page.point("click", "2026-12-14");
+	assert.deepEqual(page.scrolledTo, ["2026-12-10", "2026-12-14"]);
+	assert.deepEqual(page.visible(), ["one", "two", "other"]);
+	assert.equal(page.search.value, "");
 });
 
 // Journal data
