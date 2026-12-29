@@ -15,6 +15,12 @@ extensions/
     index.ts
     utils.ts
     README.md
+  publish-journal/
+    index.ts
+    journal.ts
+    page.ts
+    provider.ts
+    radius.ts
   radius-journal/
     index.ts
     journal.ts
@@ -61,6 +67,85 @@ Pi auto-discovers top-level extension files and directory entrypoints like `exte
 sound only after Pi's `agent_settled` event. Notifications require TUI mode and TTY
 stdout; RPC, JSON, print mode, and redirected stdout remain silent. Sound uses
 `afplay` on macOS or `paplay` with the freedesktop sound theme on Linux.
+
+### Publish Journal
+
+Ask Pi in plain language to publish a page, or to list a page that is already
+published. The agent writes the title and summary and calls one of two tools:
+
+- `journal_publish` uploads a local file as a new page and lists it in your
+  journal. It can also publish without listing the page.
+- `journal_add` lists an existing page, or refreshes its entry after a revision.
+
+Each hosting service is a provider. Radius is included and requires the Radius
+MCP connection; it accepts `.html`, `.htm`, `.md` and `.markdown` files up to
+4 MiB. Other extensions can add providers.
+
+To load only this extension globally, add the absolute path to
+`extensions/publish-journal/index.ts` to the `extensions` array in your Pi agent
+directory's `settings.json` and restart Pi or run `/reload`.
+
+#### Setup
+
+1. Publish this starter page as `index.html` on the service. Set your own title.
+   With `authorName` and `authorUrl`, a title that starts with the name links it.
+
+   ```html
+   <!doctype html>
+   <title>My daily worklog</title>
+   <script id="publish-journal-data" type="application/json">
+   { "title": "My daily worklog", "entries": [] }
+   </script>
+   ```
+
+2. Create `publish-journal.json` in the Pi agent directory (default
+   `~/.pi/agent`) with the journal's ID and actual visibility:
+
+   ```json
+   {
+     "default": "radius",
+     "journals": {
+       "radius": {
+         "journalId": "REPLACE_WITH_EXISTING_ARTIFACT_ID",
+         "journalVisibility": "private",
+         "publishVisibility": "private"
+       }
+     }
+   }
+   ```
+
+   Visibilities are `private`, `organization` and `public`. `publishVisibility` is
+   the default for new pages and must not be narrower than `journalVisibility`.
+
+#### How the journal is updated
+
+The JSON inside the journal page is the only store. A page without valid data is
+refused, never overwritten. Avoid editing the page elsewhere during an update.
+
+- **Audience:** a listed page must be at least as widely readable as the journal.
+  A private page must also have the same known owner as the journal.
+- **Dates:** an entry uses the local date of the page's latest creation or update.
+  Refreshing moves it only when the page has a newer update. A date you ask for
+  wins.
+- **Existing entries:** every update reads all listed pages again. Pages that are
+  confirmed missing or no longer eligible are removed and reported. Pages that have
+  expired stay and are marked `Expired`. If any other page cannot be read, nothing
+  is published or written, and the error names the page.
+- **Expiry:** a badge counts down when the service reports an expiry. Without
+  JavaScript it shows the UTC date.
+
+Radius artifacts always expire, including the journal itself. Each journal update
+restarts the journal's own lifetime.
+
+If an error says that the page was already published, do not publish it again. Fix
+the cause and ask Pi to add the page by the ID in the error.
+
+#### Locked journal
+
+While updating, Pi holds the directory `publish-journal/<provider>.lock` in the
+agent directory. A crash can leave it behind. Remove it only when no Pi session is
+running `journal_publish` or `journal_add`; if one may have crashed halfway, check
+the journal and the service for a page that was published but not listed first.
 
 ### Radius Journal
 
