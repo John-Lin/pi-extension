@@ -125,8 +125,8 @@ refused, never overwritten. Avoid editing the page elsewhere during an update.
 - **Audience:** a listed page must be at least as widely readable as the journal.
   A private page must also have the same known owner as the journal.
 - **Dates:** an entry uses the local date of the page's latest creation or update.
-  Refreshing moves it only when the page has a newer update. If the service reports
-  only a version, a higher version counts as updated now. A date you ask for wins.
+  Refreshing moves it only when the page has a newer update. A date you ask for
+  wins.
 - **Existing entries:** every update reads all listed pages again. Pages that are
   confirmed missing or no longer eligible are removed and reported. Pages that have
   expired stay and are marked `Expired`. If any other page cannot be read, nothing
@@ -134,10 +134,8 @@ refused, never overwritten. Avoid editing the page elsewhere during an update.
 - **Expiry:** a badge counts down when the service reports an expiry. Without
   JavaScript it shows the UTC date.
 
-How Radius reports a deleted artifact has not been verified, so the Radius provider
-treats it as a failed read. Such an entry blocks updates until its last known expiry
-has passed. To unblock it sooner, remove the entry from the journal's JSON by hand
-and publish that as a new revision of the journal.
+Radius artifacts always expire, including the journal itself. Each journal update
+restarts the journal's own lifetime.
 
 If an error says that the page was already published, do not publish it again. Fix
 the cause and ask Pi to add the page by the ID in the error.

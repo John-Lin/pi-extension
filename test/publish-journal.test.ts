@@ -251,7 +251,7 @@ test("embedded data survives a render round trip and cannot close its script ele
 		title: "johnlin's </script><script>alert(1)</script>", authorName: "johnlin", authorUrl: "https://example.test/?a=1&b=2",
 		entries: [
 			entry("new", {
-				title: "</script> & <!-- 快取", updatedAt: "2026-12-15T12:00:00Z", expiresAt: "2027-01-01T00:00:00Z", version: 3,
+				title: "</script> & <!-- 快取", updatedAt: "2026-12-15T12:00:00Z", expiresAt: "2027-01-01T00:00:00Z",
 			}),
 			entry("old", { date: "2026-12-01", createdAt: undefined }),
 		],
@@ -277,7 +277,7 @@ test("a page without exactly one valid data block is refused", () => {
 	}
 	for (const invalid of [
 		{ date: "2026-02-30" }, { title: "" }, { url: "javascript:alert(1)" }, { url: "https://user:secret@example.test/" }, { summary: 1 },
-		{ createdAt: "2026-12-14T12:00:00" }, { updatedAt: "yesterday" }, { expiresAt: 5 }, { version: 0 }, { version: "2" },
+		{ createdAt: "2026-12-14T12:00:00" }, { updatedAt: "yesterday" }, { expiresAt: 5 },
 	]) {
 		assert.throws(() => parseJournalData(block({ ...valid, entries: [entry("ok"), { ...entry("bad"), ...invalid }] })), /Entry 2 .* invalid/);
 	}
@@ -333,26 +333,6 @@ test("entry dates follow the newest update, never move backwards, and yield to a
 	assert.equal(buildEntry({ ...listed, date: "2026-12-30" }, updated, copy, "2026-12-02").date, "2026-12-02");
 	// An entry without timestamps cannot make an unchanged page look newer.
 	assert.equal(buildEntry({ ...listed, date: "2026-12-01", createdAt: undefined }, page, copy).date, "2026-12-01");
-});
-
-test("a higher version without an update time counts as an update now", (t) => {
-	useTimeZone(t, "Asia/Taipei");
-	const copy = { title: "Title", summary: "Summary." };
-	const now = new Date("2026-12-19T17:00:00Z");
-	const refresh = (previous: Entry, version?: number) => buildEntry(previous, pageState("one", { version }), copy, undefined, now);
-	const revised = refresh(entry("one", { version: 1 }), 2);
-	assert.equal(revised.date, "2026-12-20");
-	assert.equal(revised.updatedAt, now.toISOString());
-	assert.equal(revised.version, 2);
-	for (const unchanged of [refresh(entry("one", { version: 2 }), 2), refresh(entry("one"), 2), refresh(entry("one", { version: 2 }))]) {
-		assert.equal(unchanged.date, "2026-12-14");
-		assert.equal(unchanged.updatedAt, undefined);
-		assert.equal(unchanged.version, 2);
-	}
-	// A new entry was not revised as far as the journal knows.
-	assert.equal(buildEntry(undefined, pageState("one", { version: 5 }), copy, undefined, now).date, "2026-12-14");
-	// The noticed update time stays when nothing changed since.
-	assert.deepEqual(buildEntry(revised, pageState("one", { version: 2 }), copy), revised);
 });
 
 test("same-day entries sort by their newest timestamp, and unknown times go last", () => {
@@ -554,7 +534,7 @@ test("publishing uploads the file, lists it, and keeps the rest of the journal",
 	const text = await publish({ date: "2026-12-24" });
 	assert.equal(service.pages.get("upload-1")!.html, "# Post\n");
 	assert.deepEqual(listed(), [
-		entry("upload-1", { date: "2026-12-24", title: "Post", summary: "A post.", version: 1 }),
+		entry("upload-1", { date: "2026-12-24", title: "Post", summary: "A post." }),
 		entry("existing", { date: "2026-12-01", expiresAt: "2030-01-01T00:00:00Z" }),
 	]);
 	assert.equal(journal().page.version, 2);
@@ -624,14 +604,14 @@ test("a failure after the upload reports the page and how to recover, and journa
 });
 
 test("adding refreshes the same page by ID or URL instead of duplicating it", async (t) => {
-	const { add, service, listed } = await session(t, [entry("one", { version: 1 }), entry("two")]);
+	const { add, service, listed } = await session(t, [entry("one"), entry("two")]);
 	service.add("one", { version: 1 });
 	service.add("two");
 	assert.match(await add("one", { title: "First" }), /Refreshed "First"/);
 	assert.deepEqual(listed().map(({ title, date }) => [title, date]), [["First", "2026-12-14"], ["two", "2026-12-14"]]);
 	service.revise("one", { version: 2, updatedAt: "2026-12-18T12:00:00Z" });
 	await add("https://example.test/p/one", { title: "Second" });
-	assert.deepEqual(listed().map(({ title, date, version }) => [title, date, version]), [["Second", "2026-12-18", 2], ["two", "2026-12-14", undefined]]);
+	assert.deepEqual(listed().map(({ title, date }) => [title, date]), [["Second", "2026-12-18"], ["two", "2026-12-14"]]);
 });
 
 test("adding refuses missing, ineligible, unknown and self references without writing", async (t) => {
@@ -647,7 +627,7 @@ test("adding refuses missing, ineligible, unknown and self references without wr
 test("an update keeps, refreshes or removes each listed page according to its live state", async (t) => {
 	const past = "2020-01-01T00:00:00Z";
 	const { add, service, listed } = await session(t, [
-		entry("live", { expiresAt: past, version: 1 }), entry("permanent", { expiresAt: "2040-01-01T00:00:00Z" }),
+		entry("live", { expiresAt: past }), entry("permanent", { expiresAt: "2040-01-01T00:00:00Z" }),
 		entry("expired-gone", { expiresAt: past }), entry("expired-unreadable", { expiresAt: past }),
 		entry("deleted", { expiresAt: "2040-01-01T00:00:00Z" }), entry("deleted-permanent"), entry("restricted"),
 	]);
@@ -657,9 +637,8 @@ test("an update keeps, refreshes or removes each listed page according to its li
 	service.add("restricted", { visibility: "private" });
 	service.add("new", { createdAt: "2026-12-16T12:00:00Z" });
 	const text = await add("new", { title: "New" });
-	assert.deepEqual(listed().map(({ title, expiresAt, version }) => [title, expiresAt, version]), [
-		["New", undefined, 1], ["live", "2041-01-01T00:00:00Z", 1], ["permanent", undefined, undefined],
-		["expired-gone", past, undefined], ["expired-unreadable", past, undefined],
+	assert.deepEqual(listed().map(({ title, expiresAt }) => [title, expiresAt]), [
+		["New", undefined], ["live", "2041-01-01T00:00:00Z"], ["permanent", undefined], ["expired-gone", past], ["expired-unreadable", past],
 	]);
 	assert.match(text, /Removed from the journal[^\n]*: "deleted", "deleted-permanent", "restricted"$/);
 });
@@ -707,6 +686,11 @@ test("Radius artifacts are read from Pi's nested MCP result, and errors or inval
 	assert.deepEqual(read({ expires_at: "2027-01-02T01:00:00+01:00" }).page, { ...page, expiresAt: "2027-01-02T01:00:00+01:00" });
 	assert.deepEqual(read({ expires_at: "2027-03-29T13:00:00", created_by: " ", latest_version: "3" }).page,
 		{ id: "posted", url: artifact.url, visibility: "organization", createdAt: artifact.created_at });
+	// Radius sets updated_at a moment after created_at on the first version, which is not a revision.
+	const updated_at = "2026-12-14T12:00:02Z";
+	assert.deepEqual(read({ updated_at }).page, { ...page, updatedAt: updated_at });
+	assert.deepEqual(read({ updated_at, latest_version: 1 }).page, { ...page, version: 1 });
+	assert.deepEqual(read({ updated_at: artifact.created_at }).page, page);
 	for (const invalid of [{ visibility: "unknown" }, { created_at: "2026-12-14T12:00:00" }, { url: "data:text/html,x" }, { id: "a/b" }]) {
 		assert.equal(read(invalid).page, undefined);
 	}
@@ -815,15 +799,23 @@ function radiusSession(t: TestContext) {
 	const provider = discoverProviders(events).get("radius")!;
 	const journal: Record<string, unknown> & { latest_version: number } = { ...artifact, id: "journal", url: "https://example.test/artifact/journal" };
 	const versions = new Map([[3, "<p>current</p>"]]);
+	const notes: string[] = [];
 	const visibleResults: unknown[] = [];
 	const respond = (name: string, args: Record<string, string>) => {
-		if (args.slug !== "journal") return mcpOutcome({ ok: false }, true);
+		// Recorded from Radius for an artifact that does not exist.
+		if (args.slug === "deleted") {
+			return { isError: true, result: { content: [{ type: "text", text: 'HTTP 404: {"ok":false,"error":"not_found"}' }] } };
+		}
+		if (args.slug !== "journal") return { isError: true, result: { content: [{ type: "text", text: "HTTP 503: unavailable" }] } };
 		if (name === "artifacts_versions_read") {
 			const file = { path: "index.html", content_type: "text/html", stored_bytes: Buffer.byteLength(versions.get(journal.latest_version)!) };
 			return mcpOutcome({ ok: true, artifact_id: "journal", version: journal.latest_version, files: [file] });
 		}
 		if (name === "artifacts_files_download") return mcpOutcome({ ...transfer, url: `${transfer.url}&version=${args.version}` });
-		if (name === "artifacts_versions_publish") versions.set(++journal.latest_version, args.content);
+		if (name === "artifacts_versions_publish") {
+			versions.set(++journal.latest_version, args.content);
+			notes.push(args.note);
+		}
 		return mcpOutcome({ ok: true, artifact: { ...journal } });
 	};
 	const names = ["artifacts_read", "artifacts_versions_read", "artifacts_files_download", "artifacts_versions_publish"];
@@ -839,7 +831,7 @@ function radiusSession(t: TestContext) {
 	};
 	t.mock.method(globalThis, "fetch", async (url: string) =>
 		new Response(versions.get(Number(new URL(url).searchParams.get("version")))));
-	return { provider, journal, versions, visibleResults, call: { ctx, toolCallId: "call" } as unknown as ProviderCall };
+	return { provider, journal, versions, notes, visibleResults, call: { ctx, toolCallId: "call" } as unknown as ProviderCall };
 }
 
 test("the Radius journal is read at its latest version without exposing the signed download", async (t) => {
@@ -851,12 +843,14 @@ test("the Radius journal is read at its latest version without exposing the sign
 	assert.doesNotMatch(JSON.stringify(visibleResults), /signature|x-fixture/);
 	journal.capabilities = { publish_revision: false };
 	await assert.rejects(provider.readJournal("journal", call), /does not allow this credential/);
-	await assert.rejects(provider.readPage("deleted", call), /did not return usable metadata for artifact deleted/);
+	assert.equal(await provider.readPage("deleted", call), undefined);
+	await assert.rejects(provider.readJournal("deleted", call), /journal deleted does not exist/);
+	await assert.rejects(provider.readPage("flaky", call), /did not return usable metadata for artifact flaky/);
 	await assert.rejects(provider.readPage("journal", { ...call, ctx: { tools: [] } } as unknown as ProviderCall), /Check \/mcp/);
 });
 
 test("the Radius journal is replaced only while it still matches the state that was read", async (t) => {
-	const { provider, journal, versions, call } = radiusSession(t);
+	const { provider, journal, versions, notes, call } = radiusSession(t);
 	const { page: base } = await provider.readJournal("journal", call);
 	const replace = (html = "<p>next</p>") => provider.replaceJournal({ base, html, changeSummary: "Add a page" }, call);
 	await assert.rejects(replace("x".repeat(maxFileBytes + 1)), /4 MiB/);
@@ -869,5 +863,6 @@ test("the Radius journal is replaced only while it still matches the state that 
 	assert.equal(versions.size, 1);
 	await replace();
 	assert.equal((await provider.readJournal("journal", call)).html, "<p>next</p>");
+	assert.deepEqual(notes, ["Add a page"]);
 	await assert.rejects(replace(), /changed after it was read/);
 });

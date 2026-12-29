@@ -18,7 +18,7 @@ const contentTypes: Record<string, string> = {
 };
 export const maxFileBytes = 4 * 1024 * 1024;
 
-export type RadiusOutcome = { isError: boolean; result: { structuredContent?: unknown } };
+export type RadiusOutcome = { isError: boolean; result: { content?: unknown; structuredContent?: unknown } };
 type Download = { url: string; method: "GET"; headers: Headers };
 type DownloadSlot = { transfer?: Download };
 
@@ -29,11 +29,21 @@ function radiusPayload(outcome: RadiusOutcome) {
 	return record(mcp?.structuredContent);
 }
 
+/** Radius answers this for an artifact that does not exist or that the account cannot see. */
+function isNotFound({ isError, result }: RadiusOutcome) {
+	return isError && Array.isArray(result.content) && result.content.length === 1 &&
+		record(result.content[0])?.text === 'HTTP 404: {"ok":false,"error":"not_found"}';
+}
+
 function parsePage(artifact: Record<string, unknown> | undefined): PageState | undefined {
-	const { id, url, visibility, created_by, created_at, expires_at, latest_version } = artifact ?? {};
+	const { id, url, visibility, created_by, created_at, updated_at, expires_at, latest_version } = artifact ?? {};
 	if (!isId(id) || !safeUrl(url) || !isVisibility(visibility) || !isTimestamp(created_at)) return undefined;
+	// The first version's updated_at is slightly later than created_at, but nothing was revised.
+	const revised = isVersion(latest_version) && latest_version > 1 && isTimestamp(updated_at) &&
+		Date.parse(updated_at) > Date.parse(created_at);
 	return {
 		id, url, visibility, createdAt: created_at,
+		...(revised ? { updatedAt: updated_at as string } : {}),
 		...(typeof created_by === "string" && created_by.trim() ? { owner: created_by } : {}),
 		...(isTimestamp(expires_at) ? { expiresAt: expires_at } : {}),
 		...(isVersion(latest_version) ? { version: latest_version } : {}),
@@ -184,10 +194,17 @@ function callRadius(name: string, args: Record<string, unknown>, { ctx, signal }
 }
 
 async function readLivePage(id: string, call: ProviderCall) {
-	const { page, canPublishRevision } = radiusArtifact(await callRadius(readArtifact, { slug: id }, call));
-	// No recorded response shows how Radius reports a deleted artifact, so every failure stays an error.
+	const outcome = await callRadius(readArtifact, { slug: id }, call);
+	if (isNotFound(outcome)) return undefined;
+	const { page, canPublishRevision } = radiusArtifact(outcome);
 	if (page?.id !== id) throw new Error(`Radius did not return usable metadata for artifact ${id}.`);
 	return { page, canPublishRevision };
+}
+
+async function readLiveJournal(id: string, call: ProviderCall) {
+	const live = await readLivePage(id, call);
+	if (!live) throw new Error(`The Radius journal ${id} does not exist or this account cannot see it.`);
+	return live;
 }
 
 export default function registerRadius(pi: ExtensionAPI) {
@@ -226,11 +243,11 @@ export default function registerRadius(pi: ExtensionAPI) {
 		parsePageId: parseRadiusPageId,
 
 		async readPage(id, call) {
-			return (await readLivePage(id, call)).page;
+			return (await readLivePage(id, call))?.page;
 		},
 
 		async readJournal(id, call) {
-			const { page, canPublishRevision } = await readLivePage(id, call);
+			const { page, canPublishRevision } = await readLiveJournal(id, call);
 			if (canPublishRevision === false) throw new Error("Radius does not allow this credential to revise the journal.");
 			const version = radiusJournalVersion(await callRadius(readVersion, { slug: id, version: "latest" }, call), id);
 			if (page.version !== version) throw new Error("Could not confirm the journal's latest Radius version. Try again.");
@@ -244,14 +261,15 @@ export default function registerRadius(pi: ExtensionAPI) {
 			return { id, url };
 		},
 
-		// Radius keeps its own version history; its known revision arguments have no field for the change summary.
-		async replaceJournal({ base, html }, call) {
+		async replaceJournal({ base, html, changeSummary }, call) {
 			if (Buffer.byteLength(html) > maxFileBytes) throw new Error("The journal would exceed the 4 MiB limit. Nothing was written.");
-			const { page } = await readLivePage(base.id, call);
+			const { page } = await readLiveJournal(base.id, call);
 			if (base.version === undefined || page.version !== base.version || page.visibility !== base.visibility || page.owner !== base.owner) {
 				throw new Error("The journal changed after it was read. Nothing was written.");
 			}
-			const revision = await callRadius(publishRevision, { slug: base.id, content_type: "text/html", content: html }, call);
+			const revision = await callRadius(publishRevision, {
+				slug: base.id, content_type: "text/html", content: html, note: changeSummary,
+			}, call);
 			const revised = radiusArtifact(revision).page;
 			if (revised?.id !== base.id || revised.visibility !== base.visibility) {
 				throw new Error("Radius did not confirm a revision with the journal's ID and visibility.");

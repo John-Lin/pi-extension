@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
-	isCompatibleProvider, isId, isNarrower, isProviderName, isTimestamp, isVersion, isVisibility, readPage, record, safeUrl,
+	isCompatibleProvider, isId, isNarrower, isProviderName, isTimestamp, isVisibility, readPage, record, safeUrl,
 	type JournalProvider, type PageState, type ProviderCall, type Visibility,
 } from "./provider.ts";
 
@@ -16,7 +16,6 @@ export type Entry = Copy & {
 	createdAt?: string;
 	updatedAt?: string;
 	expiresAt?: string;
-	version?: number;
 };
 export type JournalData = { title: string; authorName?: string; authorUrl?: string; entries: Entry[] };
 
@@ -132,11 +131,11 @@ export async function withLock<T>(directory: string, name: string, work: () => P
 function parseEntry(value: unknown): Entry | undefined {
 	const data = record(value);
 	if (!data) return undefined;
-	const { date, title, url, summary, createdAt, updatedAt, expiresAt, version } = data;
+	const { date, title, url, summary, createdAt, updatedAt, expiresAt } = data;
 	if (!isCalendarDate(date) || typeof title !== "string" || !title.trim() || !safeUrl(url) || typeof summary !== "string" ||
 		(createdAt !== undefined && !isTimestamp(createdAt)) || (updatedAt !== undefined && !isTimestamp(updatedAt)) ||
-		(expiresAt !== undefined && !isTimestamp(expiresAt)) || (version !== undefined && !isVersion(version))) return undefined;
-	return { date, title, url, summary, ...definedOnly({ createdAt, updatedAt, expiresAt, version }) };
+		(expiresAt !== undefined && !isTimestamp(expiresAt))) return undefined;
+	return { date, title, url, summary, ...definedOnly({ createdAt, updatedAt, expiresAt }) };
 }
 
 function definedOnly<T extends object>(fields: T): Partial<T> {
@@ -181,12 +180,10 @@ export function sortEntries(entries: readonly Entry[]): Entry[] {
 }
 
 /** Builds the entry for a live page, given the entry that already lists it, if any. */
-export function buildEntry(previous: Entry | undefined, page: PageState, copy: Copy, date?: string, now = new Date()): Entry {
-	const { url, createdAt, expiresAt, version = previous?.version } = page;
-	// Some services report only a version, so the time of a revision is when it is first noticed.
-	const revised = previous?.version !== undefined && version !== undefined && version > previous.version;
-	const observed = page.updatedAt ?? (revised ? now.toISOString() : undefined);
-	const updatedAt = latestTime({ updatedAt: observed }) > latestTime({ updatedAt: previous?.updatedAt }) ? observed : previous?.updatedAt;
+export function buildEntry(previous: Entry | undefined, page: PageState, copy: Copy, date?: string): Entry {
+	const { url, createdAt, expiresAt } = page;
+	const updatedAt = latestTime({ updatedAt: page.updatedAt }) > latestTime({ updatedAt: previous?.updatedAt })
+		? page.updatedAt : previous?.updatedAt;
 	const time = latestTime({ createdAt, updatedAt });
 	let listed = localDate(time);
 	if (previous) {
@@ -195,7 +192,7 @@ export function buildEntry(previous: Entry | undefined, page: PageState, copy: C
 	}
 	return {
 		date: date ?? listed, title: copy.title, url, summary: copy.summary,
-		...definedOnly({ createdAt, updatedAt, expiresAt, version }),
+		...definedOnly({ createdAt, updatedAt, expiresAt }),
 	};
 }
 
