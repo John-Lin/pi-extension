@@ -21,10 +21,6 @@ extensions/
     page.ts
     provider.ts
     radius.ts
-  radius-journal/
-    index.ts
-    journal.ts
-    source.ts
 skills/
   gemini-maps-search/
     SKILL.md
@@ -146,41 +142,6 @@ While updating, Pi holds the directory `publish-journal/<provider>.lock` in the
 agent directory. A crash can leave it behind. Remove it only when no Pi session is
 running `journal_publish` or `journal_add`; if one may have crashed halfway, check
 the journal and the service for a page that was published but not listed first.
-
-### Radius Journal
-
-From a trusted project, use `/radius_publish path/to/post.md` to publish a Markdown
-or HTML file and add it to an existing Radius Journal. Use
-`/radius_journal_add <artifact ID or canonical URL>` to add or refresh an existing
-artifact without republishing it. Both commands require the Radius MCP connection.
-The selected model may receive excerpts from the source to generate the Journal
-summary. Ordinary Radius publishes do not update the Journal.
-
-To load only this extension globally, add the absolute path to
-`extensions/radius-journal/index.ts` to the `extensions` array in your Pi agent
-directory's `settings.json` and restart Pi or run `/reload`. If you used a
-project-local copy, disable its entrypoint to avoid duplicate commands.
-
-Create `radius-journal.json` in the Pi agent directory (default
-`~/.pi/agent`), using the ID and actual visibility of your existing Journal:
-
-```json
-{
-  "journalId": "REPLACE_WITH_EXISTING_ARTIFACT_ID",
-  "journalVisibility": "private",
-  "publishVisibility": "private"
-}
-```
-
-The registry lives alongside that configuration at `radius-journal/registry.json`.
-If moving from a project-local installation, move the existing configuration and
-registry together before running either command. Keep them out of version control.
-
-Each card shows a small expiry countdown when Radius reports that source
-artifact's expiry at the time the Journal is rebuilt. The countdown updates in
-the browser without network requests; without JavaScript it shows the UTC expiry
-date. If a source is republished or its retention changes outside the Journal,
-the next Journal update picks up the new deadline.
 
 ### Standalone Gemini skills
 
